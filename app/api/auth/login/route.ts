@@ -1,7 +1,7 @@
-import { db } from "@/lib/db";
 import { fail, ok } from "@/lib/http";
 import { setAuthCookie, signToken, verifyPassword } from "@/lib/auth";
 import { loginSchema } from "@/lib/validators";
+import { supabaseAdmin } from "@/lib/supabase-admin";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
@@ -21,13 +21,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const canUseFallback =
       email.toLowerCase() === fallbackAdminEmail.toLowerCase() && password === fallbackAdminPassword;
 
-    const databaseUrl = process.env.DATABASE_URL ?? "";
-    if (
+    const databaseUrl = (process.env.DATABASE_URL ?? "").trim();
+    const dbNotConfigured =
+      databaseUrl.length === 0 ||
+      databaseUrl.includes("YOUR_DB_PASSWORD") ||
       databaseUrl.includes("[YOUR-PASSWORD]") ||
       databaseUrl.includes("[YOUR-PROJECT-REF]") ||
       databaseUrl.includes("YOUR_SUPABASE_DB_PASSWORD") ||
-      databaseUrl.includes("YOUR_PROJECT_REF")
-    ) {
+      databaseUrl.includes("YOUR_PROJECT_REF");
+
+    if (dbNotConfigured) {
       if (canUseFallback) {
         const token = await signToken({
           userId: "local-admin",
@@ -52,10 +55,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       return fail("Database is not configured. Update DATABASE_URL in .env.", 500);
     }
 
-    let user;
-    try {
-      user = await db.user.findUnique({ where: { email } });
-    } catch {
+    const { data: user, error } = await supabaseAdmin.from("User").select("*").eq("email", email).maybeSingle();
+
+    if (error) {
       if (canUseFallback) {
         const token = await signToken({
           userId: "local-admin",
@@ -77,7 +79,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         return response;
       }
 
-      return fail("Login failed. Check database connection and try again.", 500);
+      return fail(error.message || "Login failed. Check database connection and try again.", 500);
     }
 
     if (!user) {

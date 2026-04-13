@@ -1,6 +1,6 @@
 import { getAuthFromRequest } from "@/lib/auth";
-import { db } from "@/lib/db";
 import { fail, ok } from "@/lib/http";
+import { supabaseAdmin } from "@/lib/supabase-admin";
 import { NextRequest } from "next/server";
 
 type Params = {
@@ -19,7 +19,12 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 
   const { id } = await params;
 
-  const request = await db.borrowRequest.findUnique({ where: { id } });
+  const { data: request, error: requestError } = await supabaseAdmin.from("BorrowRequest").select("*").eq("id", id).maybeSingle();
+
+  if (requestError) {
+    return fail(requestError.message || "Failed to load request", 503);
+  }
+
   if (!request) {
     return fail("Request not found", 404);
   }
@@ -28,29 +33,47 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     return fail("Only approved items can be returned", 400);
   }
 
-  const result = await db.borrowRequest.update({
-    where: { id },
-    data: {
+  const { data: result, error: updateError } = await supabaseAdmin
+    .from("BorrowRequest")
+    .update({
       status: "RETURNED",
-      returnedAt: new Date(),
+      returnedAt: new Date().toISOString(),
       overdueFlag: false,
-    },
-  });
+    })
+    .eq("id", id)
+    .select("*")
+    .single();
 
-  const equipment = await db.equipment.update({
-    where: { id: request.equipmentId },
-    data: {
-      availableQuantity: {
-        increment: request.quantity,
-      },
-    },
-  });
+  if (updateError) {
+    return fail(updateError.message || "Failed to return request", 503);
+  }
 
-  if (equipment.availableQuantity > 0 && equipment.status === "OUT_OF_STOCK") {
-    await db.equipment.update({
-      where: { id: request.equipmentId },
-      data: { status: "AVAILABLE" },
-    });
+  const { data: equipment, error: equipmentError } = await supabaseAdmin
+    .from("Equipment")
+    .select("*")
+    .eq("id", request.equipmentId)
+    .maybeSingle();
+
+  if (equipmentError) {
+    return fail(equipmentError.message || "Failed to load equipment", 503);
+  }
+
+  if (!equipment) {
+    return fail("Equipment not found", 404);
+  }
+
+  const updatedAvailableQuantity = (equipment.availableQuantity ?? 0) + request.quantity;
+
+  const { error: equipmentUpdateError } = await supabaseAdmin
+    .from("Equipment")
+    .update({
+      availableQuantity: updatedAvailableQuantity,
+      status: "AVAILABLE",
+    })
+    .eq("id", request.equipmentId);
+
+  if (equipmentUpdateError) {
+    return fail(equipmentUpdateError.message || "Failed to update equipment", 503);
   }
 
   return ok({ request: result });

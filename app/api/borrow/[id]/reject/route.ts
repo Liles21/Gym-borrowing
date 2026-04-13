@@ -1,6 +1,6 @@
 import { getAuthFromRequest } from "@/lib/auth";
-import { db } from "@/lib/db";
 import { fail, ok } from "@/lib/http";
+import { supabaseAdmin } from "@/lib/supabase-admin";
 import { NextRequest } from "next/server";
 
 type Params = {
@@ -21,7 +21,12 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   const body = await req.json().catch(() => ({}));
   const rejectionReason = typeof body.rejectionReason === "string" ? body.rejectionReason : null;
 
-  const request = await db.borrowRequest.findUnique({ where: { id } });
+  const { data: request, error: requestError } = await supabaseAdmin.from("BorrowRequest").select("*").eq("id", id).maybeSingle();
+
+  if (requestError) {
+    return fail(requestError.message || "Failed to load request", 503);
+  }
+
   if (!request) {
     return fail("Request not found", 404);
   }
@@ -30,15 +35,21 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     return fail("Only pending requests can be rejected", 400);
   }
 
-  const updated = await db.borrowRequest.update({
-    where: { id },
-    data: {
+  const { data: updated, error: updateError } = await supabaseAdmin
+    .from("BorrowRequest")
+    .update({
       status: "REJECTED",
       approvedById: auth.userId,
-      approvedAt: new Date(),
+      approvedAt: new Date().toISOString(),
       rejectionReason,
-    },
-  });
+    })
+    .eq("id", id)
+    .select("*")
+    .single();
+
+  if (updateError) {
+    return fail(updateError.message || "Failed to reject request", 503);
+  }
 
   return ok({ request: updated });
 }

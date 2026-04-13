@@ -1,7 +1,7 @@
 import { getAuthFromRequest } from "@/lib/auth";
-import { db } from "@/lib/db";
 import { fail, ok } from "@/lib/http";
 import { equipmentSchema } from "@/lib/validators";
+import { supabaseAdmin } from "@/lib/supabase-admin";
 import { NextRequest } from "next/server";
 
 type Params = {
@@ -29,19 +29,34 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     return fail("Available quantity cannot exceed total quantity", 400);
   }
 
-  const exists = await db.equipment.findUnique({ where: { id } });
+  const { data: exists, error: existsError } = await supabaseAdmin
+    .from("Equipment")
+    .select("id")
+    .eq("id", id)
+    .maybeSingle();
+
+  if (existsError) {
+    return fail(existsError.message || "Failed to load equipment", 503);
+  }
+
   if (!exists) {
     return fail("Equipment not found", 404);
   }
 
-  const updated = await db.equipment.update({
-    where: { id },
-    data: {
+  const { data: updated, error: updateError } = await supabaseAdmin
+    .from("Equipment")
+    .update({
       ...data,
       imageUrl: data.imageUrl || null,
       status: data.quantity === 0 ? "OUT_OF_STOCK" : data.status,
-    },
-  });
+    })
+    .eq("id", id)
+    .select()
+    .single();
+
+  if (updateError) {
+    return fail(updateError.message || "Failed to update equipment", 503);
+  }
 
   return ok({ equipment: updated });
 }
@@ -57,19 +72,25 @@ export async function DELETE(req: NextRequest, { params }: Params) {
 
   const { id } = await params;
 
-  const linked = await db.borrowRequest.count({
-    where: {
-      equipmentId: id,
-      status: {
-        in: ["PENDING", "APPROVED"],
-      },
-    },
-  });
+  const { count: linked, error: linkedError } = await supabaseAdmin
+    .from("BorrowRequest")
+    .select("id", { count: "exact", head: true })
+    .eq("equipmentId", id)
+    .in("status", ["PENDING", "APPROVED"]);
 
-  if (linked > 0) {
+  if (linkedError) {
+    return fail(linkedError.message || "Failed to check linked requests", 503);
+  }
+
+  if ((linked ?? 0) > 0) {
     return fail("Cannot delete equipment with active borrow requests", 400);
   }
 
-  await db.equipment.delete({ where: { id } });
+  const { error: deleteError } = await supabaseAdmin.from("Equipment").delete().eq("id", id);
+
+  if (deleteError) {
+    return fail(deleteError.message || "Failed to delete equipment", 503);
+  }
+
   return ok({ message: "Deleted" });
 }

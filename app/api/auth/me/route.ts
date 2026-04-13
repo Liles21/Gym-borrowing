@@ -1,6 +1,6 @@
 import { getAuthFromRequest } from "@/lib/auth";
-import { db } from "@/lib/db";
 import { fail, ok } from "@/lib/http";
+import { supabaseAdmin } from "@/lib/supabase-admin";
 import { NextRequest } from "next/server";
 
 export async function GET(req: NextRequest) {
@@ -10,16 +10,23 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const user = await db.user.findUnique({
-      where: { id: auth.userId },
-      select: {
-        id: true,
-        fullName: true,
-        email: true,
-        role: true,
-        createdAt: true,
-      },
-    });
+    const { data: user, error } = await supabaseAdmin
+      .from("User")
+      .select("id, fullName, email, role, createdAt")
+      .eq("id", auth.userId)
+      .maybeSingle();
+
+    if (error) {
+      return ok({
+        user: {
+          id: auth.userId,
+          fullName: auth.role === "ADMIN" ? "Admin Gym" : "Gym Member",
+          email: auth.email,
+          role: auth.role,
+          createdAt: new Date().toISOString(),
+        },
+      });
+    }
 
     if (!user) {
       return fail("User not found", 404);

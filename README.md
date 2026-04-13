@@ -118,6 +118,19 @@ npm run prisma:push
 npm run dev
 ```
 
+## Supabase SQL Editor
+
+If you want to create the backend tables directly in Supabase, open the SQL Editor in your Supabase project and run [supabase/schema.sql](supabase/schema.sql).
+
+That script creates the current app tables and enums:
+
+- `User`
+- `Equipment`
+- `BorrowRequest`
+- `Role`
+- `EquipmentStatus`
+- `RequestStatus`
+
 ## Notes
 
 - Current image upload is URL-based. To support file uploads, add Supabase Storage and store object URLs in `imageUrl`.

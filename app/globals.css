@@ -3,6 +3,7 @@
 :root {
   --background: #eff6ff;
   --foreground: #0f172a;
+  color-scheme: light;
 }
 
 @theme inline {
@@ -12,16 +13,37 @@
   --font-mono: var(--font-geist-mono);
 }
 
+html {
+  scroll-behavior: smooth;
+}
+
 body {
   min-height: 100vh;
   background:
-    radial-gradient(circle at 10% 10%, rgba(6, 182, 212, 0.2), transparent 35%),
-    radial-gradient(circle at 85% 20%, rgba(251, 191, 36, 0.18), transparent 28%),
+    radial-gradient(circle at 10% 10%, rgba(6, 182, 212, 0.15), transparent 35%),
+    radial-gradient(circle at 85% 20%, rgba(251, 191, 36, 0.12), transparent 28%),
     linear-gradient(180deg, #f8fbff 0%, var(--background) 100%);
   color: var(--foreground);
   font-family: var(--font-geist-sans), "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-* {
-  transition: background-color 0.18s ease, border-color 0.18s ease;
+/* Optimize animations */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Fast loading state indicators */
+button, a {
+  transition: all 0.15s ease;
+}
+
+/* Improve input performance */
+input, select, textarea {
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }

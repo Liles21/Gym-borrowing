@@ -1,6 +1,6 @@
 import { getAuthFromRequest } from "@/lib/auth";
-import { db } from "@/lib/db";
 import { fail, ok } from "@/lib/http";
+import { supabaseAdmin } from "@/lib/supabase-admin";
 import { NextRequest } from "next/server";
 
 export async function GET(req: NextRequest) {
@@ -10,106 +10,81 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    await db.borrowRequest.updateMany({
-      where: {
-        status: "APPROVED",
-        returnDate: { lt: new Date() },
-        overdueFlag: false,
-      },
-      data: {
-        overdueFlag: true,
-      },
-    });
+    const nowIso = new Date().toISOString();
 
-    const [
-      totalEquipment,
-      borrowedItems,
-      availableAggregate,
-      overdueItems,
-      mostBorrowed,
-      userUsage,
-    ] = await Promise.all([
-      db.equipment.count(),
-      db.borrowRequest.count({
-        where: {
-          status: "APPROVED",
-        },
-      }),
-      db.equipment.aggregate({
-        _sum: {
-          availableQuantity: true,
-        },
-      }),
-      db.borrowRequest.count({
-        where: {
-          status: "APPROVED",
-          overdueFlag: true,
-        },
-      }),
-      db.borrowRequest.groupBy({
-        by: ["equipmentId"],
-        _count: { _all: true },
-        orderBy: { _count: { id: "desc" } },
-        take: 5,
-        where: {
-          status: {
-            in: ["APPROVED", "RETURNED"],
-          },
-        },
-      }),
-      db.borrowRequest.groupBy({
-        by: ["userId"],
-        _count: { _all: true },
-        orderBy: { _count: { id: "desc" } },
-        take: auth.role === "ADMIN" ? 5 : 10,
-        where: auth.role === "ADMIN" ? {} : { userId: auth.userId },
-      }),
+    await supabaseAdmin
+      .from("BorrowRequest")
+      .update({ overdueFlag: true })
+      .eq("status", "APPROVED")
+      .eq("overdueFlag", false)
+      .lt("returnDate", nowIso);
+
+    const [equipmentResult, requestResult, usersResult] = await Promise.all([
+      supabaseAdmin.from("Equipment").select("id, name, category, availableQuantity"),
+      supabaseAdmin.from("BorrowRequest").select("id, userId, equipmentId, quantity, borrowDate, returnDate, status, overdueFlag, createdAt"),
+      supabaseAdmin.from("User").select("id, fullName, email"),
     ]);
 
-    const equipmentIds = mostBorrowed.map((item: { equipmentId: string }) => item.equipmentId);
-    const userIds = userUsage.map((item: { userId: string }) => item.userId);
+    if (equipmentResult.error || requestResult.error || usersResult.error) {
+      throw new Error("Failed to load dashboard data");
+    }
 
-    const [equipmentList, usersList] = await Promise.all([
-      db.equipment.findMany({
-        where: { id: { in: equipmentIds } },
-        select: { id: true, name: true, category: true },
-      }),
-      db.user.findMany({
-        where: { id: { in: userIds } },
-        select: { id: true, fullName: true, email: true },
-      }),
-    ]);
+    const equipment = equipmentResult.data ?? [];
+    const requests = requestResult.data ?? [];
+    const users = usersResult.data ?? [];
 
-    const mostBorrowedEquipment = mostBorrowed.map((row: { equipmentId: string; _count: { _all: number } }) => ({
-      equipmentId: row.equipmentId,
-      borrowCount: row._count._all,
-      equipment: equipmentList.find((equipment: { id: string }) => equipment.id === row.equipmentId) ?? null,
+    const equipmentById = new Map(equipment.map((item) => [item.id, item]));
+    const usersById = new Map(users.map((user) => [user.id, user]));
+
+    const totalEquipment = equipment.length;
+    const borrowedItems = requests.filter((request) => request.status === "APPROVED").length;
+    const availableItems = equipment.reduce((sum, item) => sum + (item.availableQuantity ?? 0), 0);
+    const overdueRequests = requests.filter((request) => request.status === "APPROVED" && request.overdueFlag);
+    const overdueItems = overdueRequests.length;
+
+    const mostBorrowedMap = new Map<string, number>();
+    const usageMap = new Map<string, number>();
+
+    for (const request of requests) {
+      if (request.status === "APPROVED" || request.status === "RETURNED") {
+        mostBorrowedMap.set(request.equipmentId, (mostBorrowedMap.get(request.equipmentId) ?? 0) + 1);
+      }
+
+      if (auth.role === "ADMIN" || request.userId === auth.userId) {
+        usageMap.set(request.userId, (usageMap.get(request.userId) ?? 0) + 1);
+      }
+    }
+
+    const mostBorrowedEquipment = Array.from(mostBorrowedMap.entries())
+      .sort((left, right) => right[1] - left[1])
+      .slice(0, 5)
+      .map(([equipmentId, borrowCount]) => ({
+        equipmentId,
+        borrowCount,
+        equipment: equipmentById.get(equipmentId) ?? null,
+      }));
+
+    const usagePerUser = Array.from(usageMap.entries())
+      .sort((left, right) => right[1] - left[1])
+      .slice(0, auth.role === "ADMIN" ? 5 : 10)
+      .map(([userId, usageCount]) => ({
+        userId,
+        usageCount,
+        user: usersById.get(userId) ?? null,
+      }));
+
+    const overdueList = overdueRequests.slice(0, 10).map((request) => ({
+      id: request.id,
+      returnDate: request.returnDate,
+      user: usersById.get(request.userId) ?? { fullName: "Unknown user", email: "Unknown email" },
+      equipment: equipmentById.get(request.equipmentId) ?? { name: "Unknown equipment" },
     }));
-
-    const usagePerUser = userUsage.map((row: { userId: string; _count: { _all: number } }) => ({
-      userId: row.userId,
-      usageCount: row._count._all,
-      user: usersList.find((user: { id: string }) => user.id === row.userId) ?? null,
-    }));
-
-    const overdueList = await db.borrowRequest.findMany({
-      where: {
-        status: "APPROVED",
-        overdueFlag: true,
-      },
-      include: {
-        user: { select: { fullName: true, email: true } },
-        equipment: { select: { name: true } },
-      },
-      orderBy: { returnDate: "asc" },
-      take: 10,
-    });
 
     return ok({
       totals: {
         totalEquipment,
         borrowedItems,
-        availableItems: availableAggregate._sum.availableQuantity ?? 0,
+        availableItems,
         overdueItems,
       },
       mostBorrowedEquipment,

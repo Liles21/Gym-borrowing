@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { FormEvent, useState } from "react";
 
 export default function LoginPage() {
@@ -61,6 +62,7 @@ export default function LoginPage() {
               name="email"
               type="email"
               required
+              suppressHydrationWarning
               className="w-full rounded-lg border border-slate-300 px-3 py-2 outline-none ring-emerald-200 focus:ring"
             />
           </div>
@@ -73,6 +75,7 @@ export default function LoginPage() {
               name="password"
               type="password"
               required
+              suppressHydrationWarning
               className="w-full rounded-lg border border-slate-300 px-3 py-2 outline-none ring-emerald-200 focus:ring"
             />
           </div>
@@ -83,12 +86,18 @@ export default function LoginPage() {
             className="w-full rounded-lg bg-emerald-600 px-4 py-2.5 font-semibold text-white hover:bg-emerald-500 disabled:opacity-70"
             type="submit"
             disabled={loading}
+            suppressHydrationWarning
           >
             {loading ? "Logging in..." : "Login"}
           </button>
         </form>
 
-        <p className="mt-4 text-sm text-slate-500">Please contact staff to create an account.</p>
+        <p className="mt-4 text-sm text-slate-500">
+          No account yet?{" "}
+          <Link href="/register" className="font-semibold text-cyan-700 hover:text-cyan-600">
+            Sign up
+          </Link>
+        </p>
       </div>
     </div>
   );

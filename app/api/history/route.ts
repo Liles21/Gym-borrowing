@@ -1,6 +1,6 @@
 import { getAuthFromRequest } from "@/lib/auth";
-import { db } from "@/lib/db";
 import { fail, ok } from "@/lib/http";
+import { supabaseAdmin } from "@/lib/supabase-admin";
 import { NextRequest } from "next/server";
 
 export async function GET(req: NextRequest) {
@@ -12,22 +12,30 @@ export async function GET(req: NextRequest) {
   const where = auth.role === "ADMIN" ? {} : { userId: auth.userId };
 
   try {
-    const history = await db.borrowRequest.findMany({
-      where,
-      include: {
-        equipment: true,
-        user: {
-          select: {
-            id: true,
-            fullName: true,
-            email: true,
-          },
-        },
-      },
-      orderBy: { createdAt: "desc" },
-    });
+    const { data: history, error } = await supabaseAdmin.from("BorrowRequest").select("*").match(where).order("createdAt", { ascending: false });
 
-    return ok({ history });
+    if (error) {
+      return ok({ history: [], warning: "Database unavailable. Showing empty history." });
+    }
+
+    const userIds = Array.from(new Set((history ?? []).map((request) => request.userId)));
+    const equipmentIds = Array.from(new Set((history ?? []).map((request) => request.equipmentId)));
+
+    const [{ data: users }, { data: equipment }] = await Promise.all([
+      supabaseAdmin.from("User").select("id, fullName, email").in("id", userIds),
+      supabaseAdmin.from("Equipment").select("id, name, category, description, imageUrl, quantity, availableQuantity, status, createdAt, updatedAt").in("id", equipmentIds),
+    ]);
+
+    const usersById = new Map((users ?? []).map((user) => [user.id, user]));
+    const equipmentById = new Map((equipment ?? []).map((item) => [item.id, item]));
+
+    const enrichedHistory = (history ?? []).map((request) => ({
+      ...request,
+      user: usersById.get(request.userId) ?? null,
+      equipment: equipmentById.get(request.equipmentId) ?? null,
+    }));
+
+    return ok({ history: enrichedHistory });
   } catch {
     return ok({
       history: [],

@@ -1,7 +1,8 @@
 import { getAuthFromRequest } from "@/lib/auth";
-import { db } from "@/lib/db";
 import { fail, ok } from "@/lib/http";
 import { equipmentSchema } from "@/lib/validators";
+import { supabaseAdmin } from "@/lib/supabase-admin";
+import { randomUUID } from "crypto";
 import { NextRequest } from "next/server";
 
 export async function GET(req: NextRequest) {
@@ -11,9 +12,17 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const equipment = await db.equipment.findMany({
-      orderBy: { createdAt: "desc" },
-    });
+    const { data: equipment, error } = await supabaseAdmin
+      .from("Equipment")
+      .select("*")
+      .order("createdAt", { ascending: false });
+
+    if (error) {
+      return ok({
+        equipment: [],
+        warning: "Database unavailable. Showing empty equipment list.",
+      });
+    }
 
     return ok({ equipment });
   } catch {
@@ -48,13 +57,18 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const created = await db.equipment.create({
-      data: {
-        ...data,
-        imageUrl: data.imageUrl || null,
-        status: data.quantity === 0 ? "OUT_OF_STOCK" : data.status,
-      },
-    });
+    const payload = {
+      id: randomUUID(),
+      ...data,
+      imageUrl: data.imageUrl || null,
+      status: data.quantity === 0 ? "OUT_OF_STOCK" : data.status,
+    };
+
+    const { data: created, error } = await supabaseAdmin.from("Equipment").insert(payload).select().single();
+
+    if (error) {
+      return fail(error.message || "Database unavailable. Cannot create equipment right now.", 503);
+    }
 
     return ok({ equipment: created }, 201);
   } catch {

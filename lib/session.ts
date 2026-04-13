@@ -1,5 +1,5 @@
 import { getAuthFromServerComponent } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { supabaseAdmin } from "@/lib/supabase-admin";
 import { redirect } from "next/navigation";
 
 export async function getCurrentUser() {
@@ -9,15 +9,13 @@ export async function getCurrentUser() {
   }
 
   try {
-    return await db.user.findUnique({
-      where: { id: auth.userId },
-      select: {
-        id: true,
-        fullName: true,
-        email: true,
-        role: true,
-      },
-    });
+    const { data: user } = await supabaseAdmin
+      .from("User")
+      .select("id, fullName, email, role")
+      .eq("id", auth.userId)
+      .maybeSingle();
+
+    return user;
   } catch {
     return {
       id: auth.userId,

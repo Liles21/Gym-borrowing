@@ -8,6 +8,7 @@ async function main() {
   const databaseUrl = process.env.DATABASE_URL || "";
   if (
     !databaseUrl ||
+    databaseUrl.includes("YOUR_DB_PASSWORD") ||
     databaseUrl.includes("YOUR_SUPABASE_DB_PASSWORD") ||
     databaseUrl.includes("YOUR_PROJECT_REF")
   ) {
